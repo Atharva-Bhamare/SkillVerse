@@ -77,7 +77,7 @@ const startServer = async () => {
   try {
     await connectDB();
 
-    server = app.listen(PORT);
+    server = app.listen(PORT, "0.0.0.0");
 
     server.on("listening", () => {
       logger.info(`SkillVerse server running on port ${PORT}.`);

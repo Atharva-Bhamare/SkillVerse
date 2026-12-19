@@ -21,6 +21,10 @@ import errorHandler from "./middlewares/error.middleware.js";
 
 const app = express();
 
+if (config.nodeEnv === "production") {
+  app.set("trust proxy", 1);
+}
+
 /* =====================================================
    Security Middleware
 ===================================================== */
