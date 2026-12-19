@@ -1,15 +1,30 @@
+
 /*
  * SkillVerse API configuration.
  *
- * Local backend default: http://localhost:5000/api
+ * Local development:
+ * http://localhost:5000/api
  *
- * For another environment, set window.SKILLVERSE_API_BASE_URL
- * before app.js loads. Do not put secrets in this configuration.
+ * Production:
+ * https://skillverse-7agc.onrender.com/api
+ *
+ * Optional override:
+ * window.SKILLVERSE_API_BASE_URL
+ *
+ * Do not put secrets in this configuration.
  */
 
 const configuredBaseUrl = window.SKILLVERSE_API_BASE_URL;
 
-const defaultBaseUrl = "http://localhost:5000/api";
+const isLocalDevelopment = [
+  "localhost",
+  "127.0.0.1",
+  "[::1]",
+].includes(window.location.hostname);
+
+const defaultBaseUrl = isLocalDevelopment
+  ? "http://localhost:5000/api"
+  : "https://skillverse-7agc.onrender.com/api";
 
 function normalizeBaseUrl(value) {
   if (typeof value !== "string" || !value.trim()) {
@@ -36,4 +51,4 @@ export const API_BASE_URL = normalizeBaseUrl(
   configuredBaseUrl || defaultBaseUrl
 );
 
-export const API_TIMEOUT_MS = 20000;
+export const API_TIMEOUT_MS = 60000;
