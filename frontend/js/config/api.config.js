@@ -1,20 +1,7 @@
-
 /*
  * SkillVerse API configuration.
- *
- * Local development:
- * http://localhost:5000/api
- *
- * Production:
- * https://skillverse-7agc.onrender.com/api
- *
- * Optional override:
- * window.SKILLVERSE_API_BASE_URL
- *
- * Do not put secrets in this configuration.
+ * Supports local development and production.
  */
-
-const configuredBaseUrl = window.SKILLVERSE_API_BASE_URL;
 
 const isLocalDevelopment = [
   "localhost",
@@ -22,9 +9,14 @@ const isLocalDevelopment = [
   "[::1]",
 ].includes(window.location.hostname);
 
-const defaultBaseUrl = isLocalDevelopment
-  ? "http://localhost:5000/api"
-  : "https://skillverse-7agc.onrender.com/api";
+const LOCAL_API_URL = "http://localhost:5000/api";
+
+const PRODUCTION_API_URL =
+  "https://skillverse-7agc.onrender.com/api";
+
+const configuredBaseUrl = isLocalDevelopment
+  ? window.SKILLVERSE_API_BASE_URL || LOCAL_API_URL
+  : PRODUCTION_API_URL;
 
 function normalizeBaseUrl(value) {
   if (typeof value !== "string" || !value.trim()) {
@@ -41,14 +33,22 @@ function normalizeBaseUrl(value) {
     window.location.protocol === "https:" &&
     url.protocol !== "https:"
   ) {
-    throw new Error("An HTTPS frontend cannot use an HTTP API.");
+    throw new Error(
+      "An HTTPS frontend cannot use an HTTP API."
+    );
+  }
+
+  if (
+    !isLocalDevelopment &&
+    url.origin !== new URL(PRODUCTION_API_URL).origin
+  ) {
+    throw new Error("Unauthorized production API origin.");
   }
 
   return url.href.replace(/\/+$/, "");
 }
 
-export const API_BASE_URL = normalizeBaseUrl(
-  configuredBaseUrl || defaultBaseUrl
-);
+export const API_BASE_URL =
+  normalizeBaseUrl(configuredBaseUrl);
 
 export const API_TIMEOUT_MS = 60000;

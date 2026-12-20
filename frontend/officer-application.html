@@ -52,7 +52,7 @@
 
         <div class="auth-message" id="application-message" role="status" aria-live="polite" hidden></div>
 
-        <form id="officer-application-form" class="auth-form" novalidate>
+        <form id="officer-application-form" class="auth-form" method="post" novalidate>
           <p class="required-fields-note">
             Fields marked with <span class="required-star">*</span> are mandatory.
           </p>
@@ -176,9 +176,14 @@
             </p>
           </div>
 
-          <button class="auth-submit" id="application-submit" type="submit">
-            Submit application
-          </button>
+          <button
+          class="auth-submit"
+          id="application-submit"
+          type="submit"
+          disabled
+        >
+          Submit application
+        </button>
 
         </form>
 

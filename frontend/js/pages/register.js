@@ -404,7 +404,9 @@ async function sendRegistrationOtp(isResend = false) {
   }
 }
 
-sendOtpButton.addEventListener("click", sendRegistrationOtp);
+sendOtpButton.addEventListener("click", () => {
+  sendRegistrationOtp(false);
+});
 
 resendOtpButton.addEventListener("click", async () => {
   if (resendOtpButton.disabled) return;

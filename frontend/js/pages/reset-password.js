@@ -10,6 +10,19 @@ const messageElement = document.getElementById("form-message");
 const params = new URLSearchParams(window.location.search);
 const token = params.get("token");
 
+// Remove the reset token from the visible URL.
+if (params.has("token")) {
+  const cleanUrl = new URL(window.location.href);
+
+  cleanUrl.searchParams.delete("token");
+
+  window.history.replaceState(
+    window.history.state,
+    "",
+    cleanUrl.pathname + cleanUrl.search + cleanUrl.hash
+  );
+}
+
 function showMessage(message, type) {
   messageElement.textContent = message;
   messageElement.className = `auth-message is-${type}`;

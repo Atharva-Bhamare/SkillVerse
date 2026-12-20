@@ -46,7 +46,7 @@
 
         <div class="auth-message" id="auth-message" role="status" aria-live="polite" hidden></div>
 
-        <form class="auth-form" id="login-form" novalidate>
+        <form class="auth-form" id="login-form" method="post" novalidate>
           <!-- Email field -->
           <div class="auth-field">
             <label for="email">Email address</label>
@@ -98,9 +98,14 @@
             <a href="./forgot-password.html">Forgot password?</a>
           </div>
 
-          <button class="auth-submit" id="login-submit" type="submit">
-            Sign in
-          </button>
+          <button
+          class="auth-submit"
+          id="login-submit"
+          type="submit"
+          disabled
+        >
+          Sign in
+        </button>
 
         </form>
 

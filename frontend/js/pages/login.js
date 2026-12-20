@@ -178,3 +178,6 @@ form.addEventListener("submit", async (event) => {
     submitButton.textContent = "Sign in";
   }
 });
+
+// Enable submission after successful initialization.
+submitButton.disabled = false;

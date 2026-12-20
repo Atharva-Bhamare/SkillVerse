@@ -77,6 +77,8 @@ export async function redirectAfterLogin(selectedRole) {
   }
 
   if (actualRole !== selectedRole) {
+    clearSession();
+  
     throw new Error(
       `This account is registered as ${actualRole.replaceAll("_", " ")}. Please select the matching workspace.`
     );

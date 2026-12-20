@@ -295,3 +295,6 @@ form.addEventListener("submit", async (event) => {
     submitButton.textContent = "Submit application";
   }
 });
+
+// Enable submission after successful initialization.
+submitButton.disabled = false;
