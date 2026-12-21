@@ -8,6 +8,7 @@
 .admin-jobs-page {
   min-height: 100vh;
   display: flex;
+  padding-top: 40px;
   flex-direction: column;
   background: var(--color-bg, #f8fafc);
   color: var(--color-text, #172033);

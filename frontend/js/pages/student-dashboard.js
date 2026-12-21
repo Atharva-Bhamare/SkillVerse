@@ -3,17 +3,20 @@ import { authService } from "../auth/auth.service.js";
 import { requireRole } from "../auth/route-guard.js";
 import { initializeTheme } from "../utils/theme.js";
 import { renderNavbar } from "../components/navbar.js";
+import {
+  showNotification,
+  consumeWelcomeNotification
+} from "../utils/notification.js";
 
 const welcomeTitle = document.querySelector("#welcome-title");
 const studentAvatar = document.querySelector("#student-avatar");
 const studentName = document.querySelector("#student-name");
 const studentEmail = document.querySelector("#student-email");
 const studentRole = document.querySelector("#student-role");
-const feedback = document.querySelector("#dashboard-feedback");
+const welcomeMessage = consumeWelcomeNotification("student");
 
 function setFeedback(message, state = "info") {
-  feedback.textContent = message;
-  feedback.dataset.state = state;
+  showNotification(message, state);
 }
 
 function getUserFromResponse(response) {
@@ -77,10 +80,9 @@ async function loadDashboard() {
 
     displayStudent(user);
 
-    setFeedback(
-      "You're signed in. Your student workspace is ready.",
-      "success"
-    );
+    if (welcomeMessage) {
+      showNotification(welcomeMessage, "success");
+    }
   } catch (error) {
     console.error("Unable to load the student account.", error);
 

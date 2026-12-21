@@ -61,3 +61,44 @@ export function showNotification(message, type = "success") {
 
   return dismiss;
 }
+
+/* =====================================================
+   One-time login welcome notifications
+===================================================== */
+
+const WELCOME_KEY = "skillverse.welcome";
+
+const WELCOME_MESSAGES = {
+  student: "Welcome back! Your student workspace is ready.",
+  placement_officer: "Welcome back! Your placement workspace is ready.",
+  admin: "Welcome back! Your admin workspace is ready."
+};
+
+export function queueWelcomeNotification(role) {
+  if (!Object.hasOwn(WELCOME_MESSAGES, role)) return;
+
+  try {
+    sessionStorage.setItem(WELCOME_KEY, role);
+  } catch {
+    // A notification failure should never interrupt login.
+  }
+}
+
+export function consumeWelcomeNotification(role) {
+  try {
+    const pendingRole = sessionStorage.getItem(WELCOME_KEY);
+
+    sessionStorage.removeItem(WELCOME_KEY);
+
+    if (
+      pendingRole === role &&
+      Object.hasOwn(WELCOME_MESSAGES, role)
+    ) {
+      return WELCOME_MESSAGES[role];
+    }
+  } catch {
+    // Continue dashboard initialization normally.
+  }
+
+  return null;
+}

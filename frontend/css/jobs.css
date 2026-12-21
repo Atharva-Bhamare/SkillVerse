@@ -57,18 +57,6 @@
     line-height: 1.8;
   }
   
-  .jobs-hero__icon {
-    display: grid;
-    flex: 0 0 100px;
-    width: 100px;
-    height: 100px;
-    place-items: center;
-    border-radius: 28px;
-    background: rgba(99, 102, 241, 0.1);
-    color: var(--primary-color, #4f46e5);
-    font-size: 3.5rem;
-  }
-  
   /* Search and filters */
   
   .jobs-toolbar {

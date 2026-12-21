@@ -5,6 +5,10 @@ import { initializeTheme } from "../utils/theme.js";
 import { renderNavbar } from "../components/navbar.js";
 import { companyApi } from "../api/company.api.js";
 import { initializeAccountSecurity } from "../components/account-security.js";
+import {
+  showNotification,
+  consumeWelcomeNotification
+} from "../utils/notification.js";
 
 const welcomeTitle = document.querySelector("#welcome-title");
 const officerAvatar = document.querySelector("#officer-avatar");
@@ -12,7 +16,7 @@ const officerName = document.querySelector("#officer-name");
 const officerEmail = document.querySelector("#officer-email");
 const officerRole = document.querySelector("#officer-role");
 const companyAssignment = document.querySelector("#company-assignment");
-const feedback = document.querySelector("#dashboard-feedback");
+const welcomeMessage = consumeWelcomeNotification("placement_officer");
 const viewCompanyButton = document.querySelector("#view-company-button");
 const companyModal = document.querySelector("#company-modal");
 const companyModalDialog = document.querySelector(".company-modal-dialog");
@@ -27,8 +31,7 @@ let assignedCompanyId = null;
 let previousFocusedElement = null;
 
 function setFeedback(message, state = "info") {
-  feedback.textContent = message;
-  feedback.dataset.state = state;
+  showNotification(message, state);
 }
 
 function getUserFromResponse(response) {
@@ -291,10 +294,9 @@ async function loadDashboard() {
 
     initializeAccountSecurity("../login.html");
 
-    setFeedback(
-      "You're signed in. Your placement workspace is ready.",
-      "success"
-    );
+    if (welcomeMessage) {
+      showNotification(welcomeMessage, "success");
+    }
   } catch (error) {
     console.error("Unable to load the placement officer account.", error);
 

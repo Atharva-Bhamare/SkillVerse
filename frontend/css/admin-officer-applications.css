@@ -1,7 +1,7 @@
 .officer-admin-main {
     width: min(calc(100% - 2 * var(--container-padding)), var(--container-width));
     margin-inline: auto;
-    padding-top: 120px;
+    padding-top: 70px;
     padding-bottom: 32px;
   }
   

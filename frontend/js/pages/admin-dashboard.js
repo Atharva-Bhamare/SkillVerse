@@ -4,8 +4,13 @@ import { requireRole } from "../auth/route-guard.js";
 import { initializeTheme } from "../utils/theme.js";
 import { renderNavbar } from "../components/navbar.js";
 import { api } from "../api/api-client.js";
-import { showNotification } from "../utils/notification.js";
+import {
+  showNotification,
+  consumeWelcomeNotification
+} from "../utils/notification.js";
 import { initializeAccountSecurity } from "../components/account-security.js";
+
+const welcomeMessage = consumeWelcomeNotification("admin");
 
 const elements = {
   welcomeTitle: document.querySelector("#admin-welcome-title"),
@@ -193,7 +198,7 @@ function renderRecentApplications(applications = []) {
   }).join("");
 }
 
-async function loadDashboard() {
+async function loadDashboard({ manualRefresh = false } = {}) {
   elements.refresh.disabled = true;
   elements.refresh.textContent = "Loading...";
 
@@ -210,7 +215,14 @@ async function loadDashboard() {
     renderStatuses(dashboard.summary);
     renderRecentApplications(dashboard.recentApplications);
 
-    setFeedback("Platform statistics updated successfully.", "success");
+    if (manualRefresh) {
+      showNotification(
+        "Platform statistics updated successfully.",
+        "success"
+      );
+    } else if (welcomeMessage) {
+      showNotification(welcomeMessage, "success");
+    }
   } catch (error) {
     console.error("Unable to load admin dashboard data.", error);
 
@@ -263,7 +275,9 @@ async function initializeAdminDashboard() {
   }
 }
 
-elements.refresh.addEventListener("click", loadDashboard);
+elements.refresh.addEventListener("click", () => {
+  loadDashboard({ manualRefresh: true });
+});
 
 document.querySelector("#current-year").textContent =
   new Date().getFullYear();

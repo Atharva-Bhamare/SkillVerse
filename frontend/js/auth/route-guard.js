@@ -1,4 +1,4 @@
-
+import { queueWelcomeNotification } from "../utils/notification.js";
 import { authService } from "./auth.service.js";
 import {
   getAccessToken,
@@ -92,7 +92,10 @@ export async function redirectAfterLogin(selectedRole) {
     );
   }
 
-  window.location.assign(destination);
+// Queue a welcome toast after successful role verification.
+queueWelcomeNotification(actualRole);
+
+window.location.assign(destination);
 }
 
 export async function requireRole(allowedRoles) {
