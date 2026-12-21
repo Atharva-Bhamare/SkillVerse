@@ -82,6 +82,19 @@ export function renderNavbar({
     ? roleNavigation[normalizedRole] || []
     : publicNavigation;
 
+// Redirect authenticated users to their respective dashboards.
+const brandDestination = isAuthenticated
+  ? links.find((link) => link.label === "Dashboard")?.href
+  : "index.html";
+
+const brandHref = brandDestination
+  ? appHref(brandDestination)
+  : window.location.href;
+
+const brandAriaLabel = isAuthenticated
+  ? "SkillVerse dashboard"
+  : "SkillVerse home";
+
   if (isAuthenticated && links.length === 0) {
     console.warn("SkillVerse navbar: unrecognized user role.", {
       role: user?.role,
@@ -105,7 +118,7 @@ export function renderNavbar({
 
   mount.innerHTML = `
     <nav class="navbar" aria-label="Main navigation">
-<a class="brand" href="${appHref("index.html")}" aria-label="SkillVerse home">
+<a class="brand" href="${brandHref}" aria-label="${brandAriaLabel}">
   <img
     class="brand__logo"
     src="${appHref("assets/images/skillverse-logo.png")}"
