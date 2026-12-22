@@ -1,18 +1,21 @@
-
 import { authApi } from "../api/auth.api.js";
 
 import {
   setSession,
   clearSession,
-  getRefreshToken
+  getRefreshToken,
 } from "./token-store.js";
+
+/* =====================================================
+   Normalize Authentication Response
+===================================================== */
 
 function normalizeAuthResponse(response) {
   const candidates = [
     response,
     response?.data,
     response?.result,
-    response?.data?.data
+    response?.data?.data,
   ].filter(Boolean);
 
   const payload = candidates.find(
@@ -32,12 +35,17 @@ function normalizeAuthResponse(response) {
   return {
     accessToken: payload.accessToken,
     refreshToken: payload.refreshToken,
-    user: payload.user
+    user: payload.user,
   };
 }
 
+/* =====================================================
+   Establish Session
+===================================================== */
+
 async function establishSession(requestPromise) {
   const response = await requestPromise;
+
   const session = normalizeAuthResponse(response);
 
   setSession(session);
@@ -45,19 +53,38 @@ async function establishSession(requestPromise) {
   return session.user;
 }
 
+/* =====================================================
+   Authentication Service
+===================================================== */
+
 export const authService = {
   async login(email, password) {
     return establishSession(
-      authApi.login({ email, password })
+      authApi.login({
+        email,
+        password,
+      })
     );
   },
 
-  async sendRegistrationOtp(email) {
-    return authApi.sendRegistrationOtp({ email });
+  async sendRegistrationOtp(
+    email,
+    isResend = false
+  ) {
+    return authApi.sendRegistrationOtp({
+      email,
+      isResend,
+    });
   },
 
-  async verifyRegistrationOtp({ email, otp }) {
-    return authApi.verifyRegistrationOtp({ email, otp });
+  async verifyRegistrationOtp({
+    email,
+    otp,
+  }) {
+    return authApi.verifyRegistrationOtp({
+      email,
+      otp,
+    });
   },
 
   async register({
@@ -91,13 +118,20 @@ export const authService = {
     }
 
     try {
-      const response = await authApi.refresh(refreshToken);
-      const session = normalizeAuthResponse(response);
+      const response = await authApi.refresh(
+        refreshToken
+      );
+
+      const session = normalizeAuthResponse(
+        response
+      );
 
       setSession(session);
+
       return true;
     } catch {
       clearSession();
+
       return false;
     }
   },
@@ -111,14 +145,20 @@ export const authService = {
   },
 
   async forgotPassword(email) {
-    return authApi.forgotPassword({ email });
+    return authApi.forgotPassword({
+      email,
+    });
   },
 
-  async resetPassword({ token, newPassword, confirmPassword }) {
+  async resetPassword({
+    token,
+    newPassword,
+    confirmPassword,
+  }) {
     return authApi.resetPassword({
       token,
       newPassword,
-      confirmPassword
+      confirmPassword,
     });
   },
 
@@ -128,5 +168,5 @@ export const authService = {
 
   clearLocalSession() {
     clearSession();
-  }
+  },
 };

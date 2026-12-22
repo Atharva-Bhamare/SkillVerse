@@ -1,9 +1,12 @@
-
 import { api } from "./api-client.js";
 
 export const authApi = {
   register(payload) {
-    return api.post("auth/register", payload, { auth: false });
+    return api.post(
+      "auth/register",
+      payload,
+      { auth: false }
+    );
   },
 
   sendRegistrationOtp(payload) {
@@ -23,7 +26,11 @@ export const authApi = {
   },
 
   login(payload) {
-    return api.post("auth/login", payload, { auth: false });
+    return api.post(
+      "auth/login",
+      payload,
+      { auth: false }
+    );
   },
 
   refresh(refreshToken) {
@@ -43,14 +50,25 @@ export const authApi = {
   },
 
   forgotPassword(payload) {
-    return api.post("auth/forgot-password", payload, { auth: false });
+    return api.post(
+      "auth/forgot-password",
+      payload,
+      { auth: false }
+    );
   },
 
   resetPassword(payload) {
-    return api.post("auth/reset-password", payload, { auth: false });
+    return api.post(
+      "auth/reset-password",
+      payload,
+      { auth: false }
+    );
   },
 
   changePassword(payload) {
-    return api.patch("auth/change-password", payload);
-  }
+    return api.patch(
+      "auth/change-password",
+      payload
+    );
+  },
 };

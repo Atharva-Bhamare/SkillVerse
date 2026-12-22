@@ -1,24 +1,41 @@
-
 import nodemailer from "nodemailer";
 
 import config from "../config/env.js";
 import logger from "../config/logger.js";
 
+/* =====================================================
+   SMTP Transporter
+===================================================== */
+
 const transporter = nodemailer.createTransport({
   host: config.smtpHost,
   port: config.smtpPort,
+
   secure: config.smtpPort === 465,
+
+  requireTLS: config.smtpPort !== 465,
+
+  connectionTimeout: 10000,
+  greetingTimeout: 10000,
+  socketTimeout: 20000,
+
   auth: {
     user: config.smtpUser,
     pass: config.smtpPass,
   },
 });
 
+/* =====================================================
+   Verify SMTP Connection
+===================================================== */
+
 export const verifyEmailConnection = async () => {
   try {
     await transporter.verify();
 
-    logger.info("Email service connected successfully to SMTP server.");
+    logger.info(
+      "Email service connected successfully to SMTP server."
+    );
 
     return true;
   } catch (error) {
@@ -27,9 +44,15 @@ export const verifyEmailConnection = async () => {
       command: error.command,
     });
 
-    throw new Error("Unable to connect to the email server.");
+    throw new Error(
+      "Unable to connect to the email server."
+    );
   }
 };
+
+/* =====================================================
+   Send Email
+===================================================== */
 
 export const sendEmail = async ({
   to,
@@ -52,9 +75,14 @@ export const sendEmail = async ({
       html,
     });
 
-    logger.info("Email sent successfully.", {
+    if (!info.accepted?.length) {
+      throw new Error(
+        "SMTP server rejected the recipient."
+      );
+    }
+
+    logger.info("Email accepted by SMTP server.", {
       messageId: info.messageId,
-      recipient: to,
     });
 
     return {
@@ -65,7 +93,6 @@ export const sendEmail = async ({
     logger.error("Email delivery failed.", {
       code: error.code,
       command: error.command,
-      recipient: to,
     });
 
     throw error;

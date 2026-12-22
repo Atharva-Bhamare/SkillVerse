@@ -1,11 +1,13 @@
-
 import crypto from "crypto";
 
 import User from "../models/user.model.js";
+import RegistrationOtp from "../models/registrationOtp.model.js";
+
 import AppError from "../utils/AppError.js";
 import config from "../config/env.js";
+
 import { sendEmail } from "./email.service.js";
-import RegistrationOtp from "../models/registrationOtp.model.js";
+import { reserveOtpAttempt } from "./otpBudget.service.js";
 
 import {
   generateAccessToken,
@@ -13,28 +15,49 @@ import {
   verifyRefreshToken,
 } from "../utils/jwt.js";
 
-// Generate SHA-256 hash of a refresh token.
-const hashRefreshToken = (token) => {
-  return crypto.createHash("sha256").update(token).digest("hex");
-};
+/* =====================================================
+   Configuration
+===================================================== */
 
-// Password reset links expire after 30 minutes.
 const PASSWORD_RESET_EXPIRY_MINUTES = 30;
 
 const REGISTRATION_OTP_EXPIRY_MINUTES = 10;
+
 const REGISTRATION_TOKEN_EXPIRY_MINUTES = 10;
+
 const REGISTRATION_OTP_RESEND_COOLDOWN_SECONDS = 60;
+
 const REGISTRATION_OTP_MAX_ATTEMPTS = 5;
 
 const REGISTRATION_OTP_CHARACTERS =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+/* =====================================================
+   Security Helpers
+===================================================== */
+
+const hashSecret = (value) => {
+  return crypto
+    .createHash("sha256")
+    .update(value)
+    .digest("hex");
+};
+
+const hashRefreshToken = hashSecret;
+
+const hashRegistrationSecret = hashSecret;
+
+const hashPasswordResetToken = hashSecret;
 
 const generateRegistrationOtp = () => {
   return Array.from(
     { length: 6 },
     () =>
       REGISTRATION_OTP_CHARACTERS[
-        crypto.randomInt(0, REGISTRATION_OTP_CHARACTERS.length)
+        crypto.randomInt(
+          0,
+          REGISTRATION_OTP_CHARACTERS.length
+        )
       ]
   ).join("");
 };
@@ -43,12 +66,14 @@ const generateRegistrationToken = () => {
   return crypto.randomBytes(32).toString("hex");
 };
 
-const hashRegistrationSecret = (value) => {
-  return crypto.createHash("sha256").update(value).digest("hex");
+const generatePasswordResetToken = () => {
+  return crypto.randomBytes(32).toString("hex");
 };
 
 const safeHashCompare = (storedHash, incomingHash) => {
-  if (!storedHash || !incomingHash) return false;
+  if (!storedHash || !incomingHash) {
+    return false;
+  }
 
   const stored = Buffer.from(storedHash, "hex");
   const incoming = Buffer.from(incomingHash, "hex");
@@ -59,59 +84,45 @@ const safeHashCompare = (storedHash, incomingHash) => {
   );
 };
 
-// Generate a cryptographically secure password reset token.
-const generatePasswordResetToken = () => {
-  return crypto.randomBytes(32).toString("hex");
-};
-
-// Generate SHA-256 hash of a password reset token.
-const hashPasswordResetToken = (token) => {
-  return crypto.createHash("sha256").update(token).digest("hex");
-};
-
-// Escape user-provided text before inserting it into HTML emails.
-const escapeHtml = (value = "") => {
-  return String(value).replace(/[&<>"']/g, (character) => {
-    const entities = {
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
-    };
-
-    return entities[character];
-  });
-};
-
-// Generate the frontend password reset URL.
-const createPasswordResetUrl = (token) => {
-  const url = new URL("/frontend/reset-password.html", config.clientUrl);
-  url.searchParams.set("token", token);
-
-  return url.toString();
-};
-
-// Safely compare two token hashes.
-const compareRefreshTokens = (storedHash, incomingToken) => {
+const compareRefreshTokens = (
+  storedHash,
+  incomingToken
+) => {
   if (!storedHash || !incomingToken) {
     return false;
   }
 
-  const storedBuffer = Buffer.from(storedHash, "hex");
-  const incomingBuffer = Buffer.from(
-    hashRefreshToken(incomingToken),
-    "hex"
+  return safeHashCompare(
+    storedHash,
+    hashRefreshToken(incomingToken)
   );
-
-  if (storedBuffer.length !== incomingBuffer.length) {
-    return false;
-  }
-
-  return crypto.timingSafeEqual(storedBuffer, incomingBuffer);
 };
 
-const findUserByEmail = async (email, includePassword = false) => {
+const escapeHtml = (value = "") => {
+  return String(value).replace(
+    /[&<>"']/g,
+    (character) => {
+      const entities = {
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      };
+
+      return entities[character];
+    }
+  );
+};
+
+/* =====================================================
+   User Helpers
+===================================================== */
+
+const findUserByEmail = async (
+  email,
+  includePassword = false
+) => {
   const query = User.findOne({ email });
 
   if (includePassword) {
@@ -120,6 +131,25 @@ const findUserByEmail = async (email, includePassword = false) => {
 
   return query;
 };
+
+const createSession = async (user) => {
+  const accessToken = generateAccessToken(user);
+  const refreshToken = generateRefreshToken(user);
+
+  user.refreshToken = hashRefreshToken(refreshToken);
+
+  await user.save();
+
+  return {
+    user,
+    accessToken,
+    refreshToken,
+  };
+};
+
+/* =====================================================
+   Register Student
+===================================================== */
 
 const register = async (userData) => {
   const {
@@ -131,10 +161,15 @@ const register = async (userData) => {
 
   const normalizedEmail = email.trim().toLowerCase();
 
-  const existingUser = await findUserByEmail(normalizedEmail);
+  const existingUser = await findUserByEmail(
+    normalizedEmail
+  );
 
   if (existingUser) {
-    throw new AppError("Email is already registered.", 409);
+    throw new AppError(
+      "Email is already registered.",
+      409
+    );
   }
 
   if (
@@ -150,13 +185,14 @@ const register = async (userData) => {
   const registrationTokenHash =
     hashRegistrationSecret(registrationToken);
 
-  // Atomically consume the verified registration record.
-  const verifiedRecord = await RegistrationOtp.findOneAndDelete({
-    email: normalizedEmail,
-    registrationTokenHash,
-    verifiedAt: { $ne: null },
-    expiresAt: { $gt: new Date() },
-  });
+  // Consume the registration token exactly once.
+  const verifiedRecord =
+    await RegistrationOtp.findOneAndDelete({
+      email: normalizedEmail,
+      registrationTokenHash,
+      verifiedAt: { $ne: null },
+      expiresAt: { $gt: new Date() },
+    });
 
   if (!verifiedRecord) {
     throw new AppError(
@@ -178,61 +214,64 @@ const register = async (userData) => {
     });
   } catch (error) {
     if (error.code === 11000) {
-      throw new AppError("Email is already registered.", 409);
+      throw new AppError(
+        "Email is already registered.",
+        409
+      );
     }
-  
+
     throw error;
   }
 
-  const accessToken = generateAccessToken(user);
-  const refreshToken = generateRefreshToken(user);
-
-  user.refreshToken = hashRefreshToken(refreshToken);
-
-  await user.save();
-
-  return {
-    user,
-    accessToken,
-    refreshToken,
-  };
+  return createSession(user);
 };
+
+/* =====================================================
+   Login
+===================================================== */
 
 const login = async ({ email, password }) => {
   const user = await findUserByEmail(email, true);
 
   if (!user) {
-    throw new AppError("Invalid email or password.", 401);
+    throw new AppError(
+      "Invalid email or password.",
+      401
+    );
   }
 
   if (user.isActive === false) {
-    throw new AppError("Your account has been deactivated.", 403);
+    throw new AppError(
+      "Your account has been deactivated.",
+      403
+    );
   }
 
-  const isPasswordValid = await user.comparePassword(password);
+  const isPasswordValid =
+    await user.comparePassword(password);
 
   if (!isPasswordValid) {
-    throw new AppError("Invalid email or password.", 401);
+    throw new AppError(
+      "Invalid email or password.",
+      401
+    );
   }
 
-  const accessToken = generateAccessToken(user);
-  const refreshToken = generateRefreshToken(user);
-
-  user.refreshToken = hashRefreshToken(refreshToken);
   user.lastLogin = new Date();
 
-  await user.save();
-
-  return {
-    user,
-    accessToken,
-    refreshToken,
-  };
+  return createSession(user);
 };
+
+/* =====================================================
+   Refresh Token
+===================================================== */
 
 const refresh = async (refreshToken) => {
   if (!refreshToken) {
-    throw new AppError("Refresh token is required.", 401);
+    throw new AppError(
+      "Refresh token is required.",
+      401
+    );
   }
 
   let decoded;
@@ -240,48 +279,52 @@ const refresh = async (refreshToken) => {
   try {
     decoded = verifyRefreshToken(refreshToken);
   } catch {
-    throw new AppError("Invalid or expired refresh token.", 401);
+    throw new AppError(
+      "Invalid or expired refresh token.",
+      401
+    );
   }
 
-  const user = await User.findById(decoded.id).select("+refreshToken");
+  const user = await User.findById(decoded.id)
+    .select("+refreshToken");
 
   if (!user) {
     throw new AppError("User not found.", 404);
   }
 
   if (user.isActive === false) {
-    throw new AppError("Your account has been deactivated.", 403);
+    throw new AppError(
+      "Your account has been deactivated.",
+      403
+    );
   }
 
   if (!user.refreshToken) {
     throw new AppError("Please login again.", 401);
   }
 
-  const isRefreshTokenValid = compareRefreshTokens(
+  const isValid = compareRefreshTokens(
     user.refreshToken,
     refreshToken
   );
 
-  if (!isRefreshTokenValid) {
-    throw new AppError("Invalid refresh token.", 401);
+  if (!isValid) {
+    throw new AppError(
+      "Invalid refresh token.",
+      401
+    );
   }
 
-  const newAccessToken = generateAccessToken(user);
-  const newRefreshToken = generateRefreshToken(user);
-
-  user.refreshToken = hashRefreshToken(newRefreshToken);
-
-  await user.save();
-
-  return {
-    user,
-    accessToken: newAccessToken,
-    refreshToken: newRefreshToken,
-  };
+  return createSession(user);
 };
 
+/* =====================================================
+   Logout
+===================================================== */
+
 const logout = async (userId) => {
-  const user = await User.findById(userId).select("+refreshToken");
+  const user = await User.findById(userId)
+    .select("+refreshToken");
 
   if (!user) {
     throw new AppError("User not found.", 404);
@@ -294,22 +337,29 @@ const logout = async (userId) => {
   return true;
 };
 
+/* =====================================================
+   Change Password
+===================================================== */
+
 const changePassword = async (
   userId,
   { currentPassword, newPassword }
 ) => {
-  const user = await User.findById(userId).select(
-    "+password +refreshToken"
-  );
+  const user = await User.findById(userId)
+    .select("+password +refreshToken");
 
   if (!user) {
     throw new AppError("User not found.", 404);
   }
 
-  const isPasswordValid = await user.comparePassword(currentPassword);
+  const isPasswordValid =
+    await user.comparePassword(currentPassword);
 
   if (!isPasswordValid) {
-    throw new AppError("Current password is incorrect.", 401);
+    throw new AppError(
+      "Current password is incorrect.",
+      401
+    );
   }
 
   if (currentPassword === newPassword) {
@@ -327,73 +377,116 @@ const changePassword = async (
   return true;
 };
 
-// Send the password reset email.
-const sendPasswordResetEmail = async (user, token) => {
+/* =====================================================
+   Password Reset Email
+===================================================== */
+
+const createPasswordResetUrl = (token) => {
+  const path =
+    config.nodeEnv === "production"
+      ? "/reset-password.html"
+      : "/frontend/reset-password.html";
+
+  const url = new URL(path, config.clientUrl);
+
+  url.searchParams.set("token", token);
+
+  return url.toString();
+};
+
+const sendPasswordResetEmail = async (
+  user,
+  token
+) => {
   const resetUrl = createPasswordResetUrl(token);
+
   const safeName = escapeHtml(user.fullName);
 
   await sendEmail({
     to: user.email,
+
     subject: "Reset your SkillVerse password",
 
     text: `
 Hello ${user.fullName},
 
-We received a request to reset your SkillVerse account password.
+We received a request to reset your SkillVerse password.
 
-Use the link below to set a new password:
+Use the link below to reset your password:
 
 ${resetUrl}
 
 This link expires in 30 minutes and can only be used once.
 
-If you did not request a password reset, please ignore this email. Your password will remain unchanged.
+If you did not request this, please ignore this email.
 
 Regards,
 SkillVerse Team
     `.trim(),
 
     html: `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; color: #1f2937; line-height: 1.6;">
-        <h2 style="color: #4f46e5;">Password Reset Request</h2>
+      <div style="font-family:Arial,sans-serif;
+                  max-width:600px;
+                  margin:auto;
+                  line-height:1.6;
+                  color:#1f2937;">
+
+        <h2 style="color:#4f46e5;">
+          Password Reset Request
+        </h2>
 
         <p>Hello ${safeName},</p>
 
         <p>
-          We received a request to reset your SkillVerse account password.
+          We received a request to reset your
+          SkillVerse account password.
         </p>
 
-        <p>Click the button below to set a new password:</p>
+        <p>
+          Click the button below to reset your password.
+        </p>
 
-        <p style="margin: 28px 0;">
+        <p style="margin:28px 0;">
           <a
-            href="${resetUrl}"
-            style="background-color: #4f46e5; color: #ffffff; padding: 12px 22px; text-decoration: none; border-radius: 6px; display: inline-block;"
+            href="${escapeHtml(resetUrl)}"
+            style="background:#4f46e5;
+                   color:white;
+                   padding:12px 22px;
+                   text-decoration:none;
+                   border-radius:6px;
+                   display:inline-block;"
           >
             Reset Password
           </a>
         </p>
 
         <p>
-          This link expires in <strong>30 minutes</strong> and can only be used once.
+          This link expires in
+          <strong>30 minutes</strong>
+          and can only be used once.
         </p>
 
         <p>
-          If you did not request a password reset, please ignore this email.
-          Your password will remain unchanged.
+          If you did not request this,
+          please ignore this email.
         </p>
 
-        <p>Regards,<br /><strong>SkillVerse Team</strong></p>
+        <p>
+          Regards,<br>
+          <strong>SkillVerse Team</strong>
+        </p>
       </div>
     `,
   });
 };
 
-// Request a password reset email.
+/* =====================================================
+   Forgot Password
+===================================================== */
+
 const forgotPassword = async (email) => {
   const normalizedEmail = email.trim().toLowerCase();
 
-  // Use the same response for unknown or ineligible accounts.
   const genericResponse = {
     message:
       "If an eligible account exists, password reset instructions will be sent to its email address.",
@@ -411,10 +504,13 @@ const forgotPassword = async (email) => {
 
   const resetToken = generatePasswordResetToken();
 
-  user.passwordResetTokenHash = hashPasswordResetToken(resetToken);
+  const tokenHash = hashPasswordResetToken(resetToken);
+
+  user.passwordResetTokenHash = tokenHash;
 
   user.passwordResetExpiresAt = new Date(
-    Date.now() + PASSWORD_RESET_EXPIRY_MINUTES * 60 * 1000
+    Date.now() +
+      PASSWORD_RESET_EXPIRY_MINUTES * 60 * 1000
   );
 
   await user.save();
@@ -422,30 +518,49 @@ const forgotPassword = async (email) => {
   try {
     await sendPasswordResetEmail(user, resetToken);
   } catch {
-    // Invalidate the token if email delivery fails.
-    user.passwordResetTokenHash = null;
-    user.passwordResetExpiresAt = null;
-
-    await user.save();
+    await User.updateOne(
+      {
+        _id: user._id,
+        passwordResetTokenHash: tokenHash,
+      },
+      {
+        $set: {
+          passwordResetTokenHash: null,
+          passwordResetExpiresAt: null,
+        },
+      }
+    );
   }
 
   return genericResponse;
 };
 
-// Reset the account password using a valid reset token.
-const resetPassword = async ({ token, newPassword }) => {
-  if (!token || !/^[a-f0-9]{64}$/i.test(token)) {
-    throw new AppError("Invalid or expired password reset link.", 400);
+/* =====================================================
+   Reset Password
+===================================================== */
+
+const resetPassword = async ({
+  token,
+  newPassword,
+}) => {
+  if (
+    !token ||
+    !/^[a-f0-9]{64}$/i.test(token)
+  ) {
+    throw new AppError(
+      "Invalid or expired password reset link.",
+      400
+    );
   }
 
   const tokenHash = hashPasswordResetToken(token);
 
-  // Atomically consume the reset token.
-  // Only one request can successfully match and consume it.
   const user = await User.findOneAndUpdate(
     {
       passwordResetTokenHash: tokenHash,
-      passwordResetExpiresAt: { $gt: new Date() },
+      passwordResetExpiresAt: {
+        $gt: new Date(),
+      },
       isActive: true,
       emailVerified: true,
     },
@@ -462,23 +577,31 @@ const resetPassword = async ({ token, newPassword }) => {
   ).select("+refreshToken");
 
   if (!user) {
-    throw new AppError("Invalid or expired password reset link.", 400);
+    throw new AppError(
+      "Invalid or expired password reset link.",
+      400
+    );
   }
 
   user.password = newPassword;
-
-  // Invalidate the stored refresh token.
   user.refreshToken = null;
 
-  // The existing pre-save hook hashes the new password.
   await user.save();
 
   return true;
 };
 
-const sendRegistrationOtpEmail = async (email, otp) => {
-  await sendEmail({
+/* =====================================================
+   Registration OTP Email
+===================================================== */
+
+const sendRegistrationOtpEmail = async (
+  email,
+  otp
+) => {
+  return sendEmail({
     to: email,
+
     subject: "Verify your SkillVerse email address",
 
     text: `
@@ -492,182 +615,359 @@ ${otp}
 
 This code expires in 10 minutes and can only be used once.
 
-If you did not initiate this request, please ignore this email.
+Please do not share this code with anyone.
+
+If you did not initiate this request, ignore this email.
 
 Regards,
 SkillVerse Team
     `.trim(),
 
     html: `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; color: #1f2937; line-height: 1.6;">
-        <h2 style="color: #4f46e5;">Verify your email address</h2>
+      <div style="font-family:Arial,sans-serif;
+                  max-width:600px;
+                  margin:auto;
+                  color:#1f2937;
+                  line-height:1.6;">
+
+        <h2 style="color:#4f46e5;">
+          Verify your email address
+        </h2>
 
         <p>Hello,</p>
 
-        <p>Thank you for registering with SkillVerse.</p>
+        <p>
+          Thank you for registering with SkillVerse.
+        </p>
 
-        <p>Your email verification code is:</p>
+        <p>Your verification code is:</p>
 
-        <div style="margin: 25px 0; padding: 18px; background: #f3f4f6; border-radius: 10px; text-align: center;">
-          <strong style="font-size: 30px; letter-spacing: 8px; color: #4f46e5;">
+        <div style="margin:25px 0;
+                    padding:18px;
+                    background:#f3f4f6;
+                    border-radius:10px;
+                    text-align:center;">
+
+          <strong style="font-size:30px;
+                         letter-spacing:8px;
+                         color:#4f46e5;">
             ${otp}
           </strong>
+
         </div>
 
         <p>
-          This code expires in <strong>10 minutes</strong>
+          This code expires in
+          <strong>10 minutes</strong>
           and can only be used once.
         </p>
 
-        <p>If you did not initiate this request, please ignore this email.</p>
+        <p>
+          Please do not share this code with anyone.
+        </p>
 
-        <p>Regards,<br /><strong>SkillVerse Team</strong></p>
+        <p>
+          If you did not initiate this request,
+          please ignore this email.
+        </p>
+
+        <p>
+          Regards,<br>
+          <strong>SkillVerse Team</strong>
+        </p>
       </div>
     `,
   });
 };
 
-const sendRegistrationOtp = async (email) => {
+/* =====================================================
+   Send or Reuse Registration OTP
+===================================================== */
+
+const sendRegistrationOtp = async (
+  email,
+  isResend = false
+) => {
   const normalizedEmail = email.trim().toLowerCase();
 
-  // Avoid revealing whether an email is already registered.
   const existingUser = await User.exists({
     email: normalizedEmail,
   });
 
-  const genericResponse = {
-    message:
-      "If this email is eligible for registration, a verification code will be sent.",
-  };
-
   if (existingUser) {
-    await RegistrationOtp.deleteOne({
-      email: normalizedEmail,
-    });
-  
     throw new AppError(
       "This email is already registered. Please login instead.",
       409
     );
   }
 
-  const now = new Date();
+  const current = await RegistrationOtp.findOne({
+    email: normalizedEmail,
+  }).select("+otpHash");
 
-  const cooldownCutoff = new Date(
-    now.getTime() -
-      REGISTRATION_OTP_RESEND_COOLDOWN_SECONDS * 1000
+  const now = Date.now();
+
+  const cooldown =
+    REGISTRATION_OTP_RESEND_COOLDOWN_SECONDS;
+
+  const remaining = current
+    ? Math.max(
+        0,
+        Math.ceil(
+          (
+            current.lastSentAt.getTime() +
+            cooldown * 1000 -
+            now
+          ) / 1000
+        )
+      )
+    : 0;
+
+  const activeOtp = Boolean(
+    current?.otpHash &&
+    !current.verifiedAt &&
+    current.expiresAt.getTime() > now
   );
 
-  const otp = generateRegistrationOtp();
-  const otpHash = hashRegistrationSecret(otp);
+  /* -----------------------------------------------
+     Existing OTP on the same or another device
+  ----------------------------------------------- */
 
-  const expiresAt = new Date(
-    now.getTime() +
-      REGISTRATION_OTP_EXPIRY_MINUTES * 60 * 1000
+  if (activeOtp && (!isResend || remaining > 0)) {
+    const exhausted =
+      current.attempts >= REGISTRATION_OTP_MAX_ATTEMPTS;
+
+    return {
+      message: exhausted
+        ? "Verification attempt limit reached. Please request a new code when available."
+        : "A verification code has already been sent to your email. Enter the code below or request a new one.",
+
+      reused: true,
+
+      resendAfter: remaining,
+    };
+  }
+
+  /* -----------------------------------------------
+     Protect already verified registration
+  ----------------------------------------------- */
+
+  if (
+    current?.verifiedAt &&
+    current.expiresAt.getTime() > now
+  ) {
+    throw new AppError(
+      "Your email has already been verified. Complete registration in the original tab or wait for the verification to expire.",
+      400
+    );
+  }
+
+  /* -----------------------------------------------
+     Resend cooldown
+  ----------------------------------------------- */
+
+  if (remaining > 0) {
+    throw new AppError(
+      `Please wait ${remaining} seconds before requesting another code.`,
+      429
+    );
+  }
+
+  /* -----------------------------------------------
+     Email-based rate limiting
+  ----------------------------------------------- */
+
+  await reserveOtpAttempt(
+    normalizedEmail,
+    "send",
+    5
   );
 
-  const update = {
-    $set: {
-      otpHash,
-      attempts: 0,
-      lastSentAt: now,
-      verifiedAt: null,
-      registrationTokenHash: null,
-      expiresAt,
-    },
+  /* -----------------------------------------------
+     Check for concurrent changes
+  ----------------------------------------------- */
+
+  const snapshot = current
+    ? {
+        _id: current._id,
+        otpHash: current.otpHash,
+        updatedAt: current.updatedAt,
+      }
+    : null;
+
+  const changedBeforeSend = snapshot
+    ? !(await RegistrationOtp.exists(snapshot))
+    : Boolean(
+        await RegistrationOtp.exists({
+          email: normalizedEmail,
+        })
+      );
+
+  if (changedBeforeSend) {
+    throw new AppError(
+      "Verification status changed. Please try again.",
+      429
+    );
+  }
+
+  /* -----------------------------------------------
+     Generate a different OTP
+  ----------------------------------------------- */
+
+  let otp;
+
+  do {
+    otp = generateRegistrationOtp();
+  } while (
+    current?.otpHash === hashRegistrationSecret(otp)
+  );
+
+  /* -----------------------------------------------
+     Send the new OTP through Brevo
+  ----------------------------------------------- */
+
+  try {
+    const info = await sendRegistrationOtpEmail(
+      normalizedEmail,
+      otp
+    );
+
+    if (!info?.accepted?.length) {
+      throw new Error("Recipient rejected.");
+    }
+  } catch {
+    throw new AppError(
+      "Unable to confirm email delivery. Please try again in a minute. Any previous valid code can still be used.",
+      503
+    );
+  }
+
+  /* -----------------------------------------------
+     Save the successfully issued OTP
+  ----------------------------------------------- */
+
+  const sentAt = new Date();
+
+  const newRecord = {
+    email: normalizedEmail,
+
+    otpHash: hashRegistrationSecret(otp),
+
+    attempts: 0,
+
+    lastSentAt: sentAt,
+
+    verifiedAt: null,
+
+    registrationTokenHash: null,
+
+    expiresAt: new Date(
+      sentAt.getTime() +
+        REGISTRATION_OTP_EXPIRY_MINUTES * 60 * 1000
+    ),
   };
 
-  let otpRecord;
-
-  // Atomically enforce the resend cooldown for existing records.
-  otpRecord = await RegistrationOtp.findOneAndUpdate(
-    {
-      email: normalizedEmail,
-      $or: [
-        { lastSentAt: { $lte: cooldownCutoff } },
-        { lastSentAt: { $exists: false } },
-      ],
-    },
-    update,
-    {
-      returnDocument: "after",
-    }
+  const changedError = new AppError(
+    "Verification changed during email delivery. Please restart verification.",
+    400
   );
 
-  // Create the first record when this email has no OTP record.
-  if (!otpRecord) {
+  if (current) {
+    // Replace the previous OTP only if it has
+    // not been consumed or replaced concurrently.
+    const saved = await RegistrationOtp.findOneAndUpdate(
+      {
+        _id: current._id,
+        otpHash: current.otpHash,
+        verifiedAt: current.verifiedAt,
+        lastSentAt: current.lastSentAt,
+      },
+      {
+        $set: newRecord,
+      },
+      {
+        returnDocument: "after",
+        runValidators: true,
+      }
+    );
+
+    if (!saved) {
+      throw changedError;
+    }
+  } else {
     try {
-      otpRecord = await RegistrationOtp.create({
-        email: normalizedEmail,
-        otpHash,
-        attempts: 0,
-        lastSentAt: now,
-        verifiedAt: null,
-        registrationTokenHash: null,
-        expiresAt,
-      });
+      await RegistrationOtp.create(newRecord);
     } catch (error) {
       if (error.code === 11000) {
-        throw new AppError(
-          "Please wait 60 seconds before requesting another code.",
-          429
-        );
+        throw changedError;
       }
 
       throw error;
     }
   }
 
-  try {
-    await sendRegistrationOtpEmail(normalizedEmail, otp);
-  } catch (error) {
-    // Invalidate this OTP if delivery fails.
-    await RegistrationOtp.deleteOne({
-      email: normalizedEmail,
-      otpHash,
-    });
+  return {
+    message: isResend
+      ? "A new verification code has been sent. Your previous code is no longer valid."
+      : "A verification code has been sent to your email. Please check your inbox and spam folder.",
 
-    throw new AppError(
-      "Unable to send the verification email. Please try again later.",
-      503
-    );
-  }
+    reused: false,
 
-  return genericResponse;
+    resendAfter: cooldown,
+  };
 };
 
-const verifyRegistrationOtp = async ({ email, otp }) => {
+/* =====================================================
+   Verify Registration OTP
+===================================================== */
+
+const verifyRegistrationOtp = async ({
+  email,
+  otp,
+}) => {
   const normalizedEmail = email.trim().toLowerCase();
-  const normalizedOtp = otp.toUpperCase();
-  
-  // Prevent an already registered email from being verified again.
+
+  const normalizedOtp = otp.trim().toUpperCase();
+
   const existingUser = await User.exists({
     email: normalizedEmail,
   });
 
   if (existingUser) {
-    await RegistrationOtp.deleteOne({
-      email: normalizedEmail,
-    });
-
     throw new AppError(
       "This email is already registered. Please login instead.",
       409
     );
   }
 
+  // Limit verification attempts across multiple devices.
+  await reserveOtpAttempt(
+    normalizedEmail,
+    "verify",
+    10
+  );
+
   const now = new Date();
 
-  // Atomically count this verification attempt.
+  // Atomically count each verification attempt.
   const otpRecord = await RegistrationOtp.findOneAndUpdate(
     {
       email: normalizedEmail,
+
+      otpHash: { $ne: null },
+
       expiresAt: { $gt: now },
+
       verifiedAt: null,
-      attempts: { $lt: REGISTRATION_OTP_MAX_ATTEMPTS },
+
+      attempts: {
+        $lt: REGISTRATION_OTP_MAX_ATTEMPTS,
+      },
     },
     {
-      $inc: { attempts: 1 },
+      $inc: {
+        attempts: 1,
+      },
     },
     {
       returnDocument: "after",
@@ -676,21 +976,39 @@ const verifyRegistrationOtp = async ({ email, otp }) => {
 
   if (!otpRecord || !otpRecord.otpHash) {
     throw new AppError(
-      "Invalid, expired or exhausted verification code. Please request a new code.",
+      "Your verification code is invalid, expired or has reached its attempt limit. Please request a new code.",
       400
     );
   }
 
-  const incomingHash = hashRegistrationSecret(normalizedOtp);
+  const incomingHash =
+    hashRegistrationSecret(normalizedOtp);
 
-  if (!safeHashCompare(otpRecord.otpHash, incomingHash)) {
+  if (
+    !safeHashCompare(
+      otpRecord.otpHash,
+      incomingHash
+    )
+  ) {
+    const remainingAttempts =
+      REGISTRATION_OTP_MAX_ATTEMPTS -
+      otpRecord.attempts;
+
+    if (remainingAttempts <= 0) {
+      throw new AppError(
+        "Maximum verification attempts reached. Please request a new code.",
+        400
+      );
+    }
+
     throw new AppError(
-      "Incorrect verification code. Please try again.",
+      `Incorrect verification code. ${remainingAttempts} attempt(s) remaining.`,
       400
     );
   }
 
-  const registrationToken = generateRegistrationToken();
+  const registrationToken =
+    generateRegistrationToken();
 
   const registrationTokenHash =
     hashRegistrationSecret(registrationToken);
@@ -700,38 +1018,53 @@ const verifyRegistrationOtp = async ({ email, otp }) => {
       REGISTRATION_TOKEN_EXPIRY_MINUTES * 60 * 1000
   );
 
-  // Only one request can successfully mark this OTP as verified.
-  const verifiedRecord = await RegistrationOtp.findOneAndUpdate(
-    {
-      _id: otpRecord._id,
-      verifiedAt: null,
-      expiresAt: { $gt: new Date() },
-    },
-    {
-      $set: {
-        otpHash: null,
-        verifiedAt: new Date(),
-        registrationTokenHash,
-        expiresAt: registrationExpiresAt,
+  // Prevent an old OTP from verifying a newer OTP record.
+  const verifiedRecord =
+    await RegistrationOtp.findOneAndUpdate(
+      {
+        _id: otpRecord._id,
+
+        otpHash: incomingHash,
+
+        verifiedAt: null,
+
+        expiresAt: {
+          $gt: new Date(),
+        },
       },
-    },
-    {
-      returnDocument: "after",
-    }
-  );
+      {
+        $set: {
+          otpHash: null,
+
+          verifiedAt: new Date(),
+
+          registrationTokenHash,
+
+          expiresAt: registrationExpiresAt,
+        },
+      },
+      {
+        returnDocument: "after",
+      }
+    );
 
   if (!verifiedRecord) {
     throw new AppError(
-      "This verification code has already been used. Please try again.",
+      "This verification code has already been used or replaced. Please use the latest code.",
       400
     );
   }
 
   return {
     message: "Email verified successfully.",
+
     registrationToken,
   };
 };
+
+/* =====================================================
+   Exports
+===================================================== */
 
 export default {
   register,
